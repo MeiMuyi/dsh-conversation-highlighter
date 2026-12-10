@@ -76,4 +76,4 @@ export function apply(ctx) {
 }
 
 /** Services required by the Host half. */
-export const inject = ['connection']
+export const inject = ['connection', 'webServer']
