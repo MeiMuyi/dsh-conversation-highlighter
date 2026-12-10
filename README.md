@@ -39,6 +39,27 @@ highlighter pen for conversations, with a searchable list of every mark.
 
 Pull the repository and restart DSH.
 
+## Plugin market index
+
+This repository publishes a DSH **plugin market index** so the plugin can be
+installed from **Plugins → Discover**:
+
+```
+https://raw.githubusercontent.com/MeiMuyi/dsh-conversation-highlighter/main/market-index.json
+```
+
+In DSH open **Plugins → Discover → Index sources → Add index source**, paste the
+URL, then install **Conversation highlighter** from that index. Friends can add
+the same URL.
+
+> If your DSH has no **Discover** tab, enable the optional `plugin-market` bundle
+> in your profile first; the market is index-driven and off by default in some
+> compositions.
+
+The index pins an exact Git commit. After changing the plugin, update
+`versions[0].source.commit` (and `publishTimestamp`) in `market-index.json` and
+push again, or add a new version entry.
+
 ## Usage
 
 1. Select text in a **settled** assistant or user message. A palette pops up

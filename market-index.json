@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "title": {
+    "en": "MeiMuyi's DSH plugins",
+    "zh": "MeiMuyi 的 DSH 插件"
+  },
+  "description": {
+    "en": "DeepSeek Harness plugins maintained by MeiMuyi.",
+    "zh": "由 MeiMuyi 维护的 DeepSeek Harness 插件。"
+  },
+  "metadata": {
+    "categories": {
+      "chat": {
+        "title": { "en": "Chat", "zh": "对话" }
+      }
+    },
+    "labels": {
+      "annotation": {
+        "title": { "en": "Annotation", "zh": "标注" }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-conversation-highlighter",
+      "title": {
+        "en": "Conversation highlighter",
+        "zh": "对话文字高亮"
+      },
+      "description": {
+        "en": "Highlight selected text in DSH conversations with color fills or wavy underlines, with per-session persistence and a searchable sidebar panel.",
+        "zh": "选中 DSH 对话里的文字，用颜色填充或波浪线标记；按会话保存，并在左侧栏提供可搜索的高亮列表。"
+      },
+      "icon": "icon.svg",
+      "author": "MeiMuyi",
+      "homepage": "https://github.com/MeiMuyi/dsh-conversation-highlighter",
+      "repository": {
+        "url": "https://github.com/MeiMuyi/dsh-conversation-highlighter"
+      },
+      "metadata": {
+        "category": "chat",
+        "keywords": ["highlight", "annotation", "chat", "wavy", "copy"],
+        "labels": ["annotation"]
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1796912435,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/MeiMuyi/dsh-conversation-highlighter",
+            "commit": "39224fb5bb44bc6246b518bb4cba107414b6d4bc"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.3"
+          }
+        }
+      ]
+    }
+  ]
+}
