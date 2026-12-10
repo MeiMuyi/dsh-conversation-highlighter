@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Conversation highlighter",
+    "description": "Mark selected text in settled conversation messages with a color fill or a wavy underline. Highlights are saved per session to a per-user JSON file (default ~/.dsh-highlights/highlights.json, overridable with DSH_HIGHLIGHTER_FILE) plus a browser-local mirror, and restored after reload; renaming a conversation does not affect them. Click an existing mark to change its color or style, remove it, or clear every mark in the session. The left sidebar's Highlights entry opens a searchable list of every mark; click one to open its conversation and scroll to it."
+  }
+}

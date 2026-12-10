@@ -1,0 +1,3 @@
+- insert:
+    - id: conversation-highlighter
+      name: 'dsh-conversation-highlighter'
