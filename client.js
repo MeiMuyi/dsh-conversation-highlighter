@@ -69,9 +69,8 @@ window.__ModuleLoader__.load({
      * loses nothing, and an existing localStorage-only set is migrated once.
      * ------------------------------------------------------------------ */
     const STORAGE_KEY = 'dsh-conversation-highlighter:v1'
-    const HOST_CHANNEL = '/highlighter'
+    const HOST_PATH = 'api/highlighter'
 
-    let hostRpc = null
     let state = {}
     let saveTimer = null
     let saving = false
@@ -91,16 +90,29 @@ window.__ModuleLoader__.load({
 
     function persist() {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)) } catch { /* ignore */ }
-      if (hostRpc === null) return
       if (saveTimer !== null) clearTimeout(saveTimer)
       saveTimer = setTimeout(() => { saveTimer = null; void hostSave() }, 250)
     }
 
+    /** POST one load/save request to the Host's exact route; null on any failure. */
+    async function hostCall(endpoint, payload) {
+      try {
+        const response = await fetch(HOST_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ endpoint, payload }),
+        })
+        if (!response.ok) return null
+        return await response.json()
+      } catch {
+        return null
+      }
+    }
+
     async function hostSave() {
-      if (hostRpc === null) return
       if (saving) { savePending = true; return }
       saving = true
-      try { await hostRpc.call(HOST_CHANNEL, 'save', state) } catch { /* keep localStorage mirror */ }
+      try { await hostCall('save', state) } catch { /* keep localStorage mirror */ }
       saving = false
       if (savePending) { savePending = false; void hostSave() }
     }
@@ -124,20 +136,18 @@ window.__ModuleLoader__.load({
         }
       } catch { /* fall through to the durable file */ }
       // Restore from the durable file after app data was cleared or removed.
-      if (!loaded && hostRpc !== null) {
-        try {
-          const result = await hostRpc.call(HOST_CHANNEL, 'load', {})
-          if (result && result.ok && result.value && typeof result.value === 'object'
-            && !Array.isArray(result.value) && Object.keys(result.value).length > 0) {
-            adoptState(result.value)
-            loaded = true
-          }
-        } catch { /* keep whatever the mirror held */ }
+      if (!loaded) {
+        const result = await hostCall('load', {})
+        if (result && result.ok && result.value && typeof result.value === 'object'
+          && !Array.isArray(result.value) && Object.keys(result.value).length > 0) {
+          adoptState(result.value)
+          loaded = true
+        }
       }
       bumpStore()
       syncHighlights()
       // Keep the durable file in step with the live mirror (seed after a restore).
-      if (loaded && hostRpc !== null) void hostSave()
+      if (loaded) void hostSave()
     }
 
     let uidSeq = 0
@@ -915,11 +925,9 @@ window.__ModuleLoader__.load({
      * Plugin body.
      * ------------------------------------------------------------------ */
     return {
-      inject: ['slots', 'locale', 'connection'],
+      inject: ['slots', 'locale'],
       apply(ctx) {
         platform = ctx
-        const connection = ctx.connection
-        hostRpc = connection && connection.rpc ? connection.rpc : null
 
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'highlighter: dictionaries')
         const t = ctx.locale.bind(NS)

@@ -46,34 +46,52 @@ function writeStore(file, value) {
 }
 
 /**
- * Register the browser-callable load/save endpoints on the Connection RPC channel.
+ * Register an exact `/api/highlighter` route the browser can POST load/save to.
+ * Uses `connection.fetch` (an exact Fetch route) rather than `connection.rpc.handle`,
+ * because the latter dereferences the caller's `webServer` service and throws
+ * "cannot get property 'webServer' without inject" in this DSH build.
  * @param ctx - Host plugin context carrying the Connection service.
  */
 export function apply(ctx) {
-  ctx.effect(() => ctx.connection.rpc.handle('/highlighter', async (endpoint, payload) => {
-    const file = highlightsFile()
-    try {
-      if (endpoint === 'load') return { ok: true, value: readStore(file) }
-      if (endpoint === 'save') {
-        writeStore(file, payload)
-        return { ok: true, value: true }
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/highlighter',
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      let body
+      try {
+        body = await request.json()
+      } catch {
+        return Response.json({
+          ok: false,
+          error: { code: 'highlighter/bad-request', message: 'body is not JSON', details: {} },
+        })
       }
-      return {
-        ok: false,
-        error: { code: 'highlighter/unknown-endpoint', message: String(endpoint), details: {} },
+      const endpoint = body && body.endpoint
+      const file = highlightsFile()
+      try {
+        if (endpoint === 'load') return Response.json({ ok: true, value: readStore(file) })
+        if (endpoint === 'save') {
+          writeStore(file, body.payload)
+          return Response.json({ ok: true, value: true })
+        }
+        return Response.json({
+          ok: false,
+          error: { code: 'highlighter/unknown-endpoint', message: String(endpoint), details: {} },
+        })
+      } catch (error) {
+        return Response.json({
+          ok: false,
+          error: {
+            code: 'highlighter/io',
+            message: error instanceof Error ? error.message : String(error),
+            details: {},
+          },
+        })
       }
-    } catch (error) {
-      return {
-        ok: false,
-        error: {
-          code: 'highlighter/io',
-          message: error instanceof Error ? error.message : String(error),
-          details: {},
-        },
-      }
-    }
-  }), 'conversation-highlighter: persistence rpc')
+    },
+  }), 'conversation-highlighter: persistence route')
 }
 
 /** Services required by the Host half. */
-export const inject = ['connection', 'webServer']
+export const inject = ['connection']
