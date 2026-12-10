@@ -27,7 +27,7 @@ highlighter pen for conversations, with a searchable list of every mark.
 1. Clone the repository somewhere permanent:
 
    ```sh
-   git clone https://github.com/Muyi_Mei/dsh-conversation-highlighter.git
+   git clone https://github.com/MeiMuyi/dsh-conversation-highlighter.git
    ```
 
 2. In DSH open **Settings → Plugins → Add plugin** and select the cloned folder
@@ -45,6 +45,8 @@ Pull the repository and restart DSH.
    below the selection:
    - **填充 / Fill** row — click a colored dot for a filled highlight.
    - **波浪 / Wavy** row — click a squiggle for that color's wavy underline.
+   - **复制 / Copy** — the trailing button on the Fill row copies the selected
+     text to the clipboard.
 2. Click an existing mark to recolor it, switch between fill/wavy, remove it, or
    clear every mark in the session.
 3. A **Clear all highlights** control also appears in the composer dock while the

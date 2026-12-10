@@ -34,6 +34,7 @@ window.__ModuleLoader__.load({
       fill: '填充',
       wavy: '波浪线',
       wavyShort: '波浪',
+      copy: '复制',
       remove: '移除高亮',
       clearAll: '清除全部高亮',
       panel: '高亮',
@@ -51,6 +52,7 @@ window.__ModuleLoader__.load({
       fill: 'Fill',
       wavy: 'Wavy underline',
       wavyShort: 'Wavy',
+      copy: 'Copy',
       remove: 'Remove highlight',
       clearAll: 'Clear all highlights',
       panel: 'Highlights',
@@ -513,6 +515,25 @@ window.__ModuleLoader__.load({
       return { range: range.cloneRange(), sessionId }
     }
 
+    /** Copy the current browser selection to the clipboard. */
+    function copySelectionText() {
+      const selection = document.getSelection()
+      const text = selection ? selection.toString() : ''
+      if (text === '') return
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        void navigator.clipboard.writeText(text)
+        return
+      }
+      const area = document.createElement('textarea')
+      area.value = text
+      area.style.position = 'fixed'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      area.select()
+      try { document.execCommand('copy') } catch { /* ignore */ }
+      area.remove()
+    }
+
     function showSelectionPalette(t) {
       const found = readValidSelection()
       if (!found) { closeSelectionPalette(); return }
@@ -557,6 +578,15 @@ window.__ModuleLoader__.load({
         button.addEventListener('click', () => apply(color, 'fill'))
         fillRow.appendChild(button)
       }
+      const copyButton = document.createElement('button')
+      copyButton.type = 'button'
+      copyButton.className = 'dsh-hl-copy'
+      copyButton.title = t('copy')
+      copyButton.setAttribute('aria-label', t('copy'))
+      copyButton.textContent = t('copy')
+      copyButton.addEventListener('pointerdown', stop)
+      copyButton.addEventListener('click', () => { copySelectionText(); closeSelectionPalette() })
+      fillRow.appendChild(copyButton)
       el.appendChild(fillRow)
 
       // Row 2: wavy underline swatches (click a square to get that color's squiggle).
@@ -812,6 +842,8 @@ window.__ModuleLoader__.load({
       '.dsh-hl-swatch:focus-visible{outline:1.5px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px;}',
       '.dsh-hl-remove{border:none;background:none;cursor:pointer;color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xs-13);padding:0 2px;white-space:nowrap;}',
       '.dsh-hl-remove:hover{color:var(--dsw-alias-state-error-primary);}',
+      '.dsh-hl-copy{border:none;background:none;cursor:pointer;color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xs-13);padding:0 4px;white-space:nowrap;}',
+      '@media (hover:hover){.dsh-hl-copy:hover{color:var(--dsw-alias-brand-primary);}}',
       '.dsh-hl-popover{position:fixed;z-index:1000;display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-button-floating-fill);box-shadow:var(--dsw-elevation-panel);border:.5px solid var(--dsw-alias-border-l3);color:var(--dsw-alias-label-primary);}',
       '.dsh-hl-popover-swatches{display:flex;gap:6px;}',
       '.dsh-hl-popover-actions{display:flex;gap:2px;}',
