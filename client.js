@@ -35,6 +35,7 @@ window.__ModuleLoader__.load({
       wavy: '波浪线',
       wavyShort: '波浪',
       copy: '复制',
+      copied: '已复制',
       remove: '移除高亮',
       clearAll: '清除全部高亮',
       panel: '高亮',
@@ -53,6 +54,7 @@ window.__ModuleLoader__.load({
       wavy: 'Wavy underline',
       wavyShort: 'Wavy',
       copy: 'Copy',
+      copied: 'Copied',
       remove: 'Remove highlight',
       clearAll: 'Clear all highlights',
       panel: 'Highlights',
@@ -515,14 +517,16 @@ window.__ModuleLoader__.load({
       return { range: range.cloneRange(), sessionId }
     }
 
-    /** Copy the current browser selection to the clipboard. */
-    function copySelectionText() {
+    /** Copy the current browser selection to the clipboard; resolves true on success. */
+    async function copySelectionText() {
       const selection = document.getSelection()
       const text = selection ? selection.toString() : ''
-      if (text === '') return
+      if (text === '') return false
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        void navigator.clipboard.writeText(text)
-        return
+        try {
+          await navigator.clipboard.writeText(text)
+          return true
+        } catch { /* fall through to the legacy path */ }
       }
       const area = document.createElement('textarea')
       area.value = text
@@ -530,8 +534,41 @@ window.__ModuleLoader__.load({
       area.style.opacity = '0'
       document.body.appendChild(area)
       area.select()
-      try { document.execCommand('copy') } catch { /* ignore */ }
+      let ok = false
+      try { ok = document.execCommand('copy') } catch { ok = false }
       area.remove()
+      return ok
+    }
+
+    let toastEl = null
+    let toastTimer = null
+
+    /** Briefly show a small confirmation pill near the selection (or bottom-center). */
+    function showToast(message, anchor) {
+      if (toastEl !== null) { toastEl.remove(); toastEl = null }
+      if (toastTimer !== null) { clearTimeout(toastTimer); toastTimer = null }
+      const el = document.createElement('div')
+      el.className = 'dsh-hl-toast'
+      el.textContent = message
+      document.body.appendChild(el)
+      const width = el.offsetWidth
+      const height = el.offsetHeight
+      let left = window.innerWidth / 2 - width / 2
+      let top = window.innerHeight - height - 24
+      if (anchor) {
+        left = Math.min(Math.max(8, anchor.left), window.innerWidth - width - 8)
+        top = anchor.top - height - 8
+        if (top < 8) top = anchor.bottom + 8
+      }
+      el.style.left = left + 'px'
+      el.style.top = top + 'px'
+      toastEl = el
+      toastTimer = setTimeout(() => {
+        toastEl = null
+        toastTimer = null
+        el.classList.add('is-leaving')
+        setTimeout(() => { el.remove() }, 220)
+      }, 1300)
     }
 
     function showSelectionPalette(t) {
@@ -585,7 +622,10 @@ window.__ModuleLoader__.load({
       copyButton.setAttribute('aria-label', t('copy'))
       copyButton.textContent = t('copy')
       copyButton.addEventListener('pointerdown', stop)
-      copyButton.addEventListener('click', () => { copySelectionText(); closeSelectionPalette() })
+      copyButton.addEventListener('click', () => {
+        copySelectionText().then((ok) => { if (ok) showToast(t('copied'), rect) })
+        closeSelectionPalette()
+      })
       fillRow.appendChild(copyButton)
       el.appendChild(fillRow)
 
@@ -844,6 +884,8 @@ window.__ModuleLoader__.load({
       '.dsh-hl-remove:hover{color:var(--dsw-alias-state-error-primary);}',
       '.dsh-hl-copy{border:none;background:none;cursor:pointer;color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xs-13);padding:0 4px;white-space:nowrap;}',
       '@media (hover:hover){.dsh-hl-copy:hover{color:var(--dsw-alias-brand-primary);}}',
+      '.dsh-hl-toast{position:fixed;z-index:2000;padding:5px 12px;border-radius:999px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base);font:var(--dsw-font-xs-13);box-shadow:var(--dsw-elevation-panel);pointer-events:none;opacity:1;transition:opacity .2s ease;}',
+      '.dsh-hl-toast.is-leaving{opacity:0;}',
       '.dsh-hl-popover{position:fixed;z-index:1000;display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-button-floating-fill);box-shadow:var(--dsw-elevation-panel);border:.5px solid var(--dsw-alias-border-l3);color:var(--dsw-alias-label-primary);}',
       '.dsh-hl-popover-swatches{display:flex;gap:6px;}',
       '.dsh-hl-popover-actions{display:flex;gap:2px;}',

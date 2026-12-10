@@ -46,7 +46,7 @@ Pull the repository and restart DSH.
    - **填充 / Fill** row — click a colored dot for a filled highlight.
    - **波浪 / Wavy** row — click a squiggle for that color's wavy underline.
    - **复制 / Copy** — the trailing button on the Fill row copies the selected
-     text to the clipboard.
+     text to the clipboard and shows a brief "Copied" confirmation.
 2. Click an existing mark to recolor it, switch between fill/wavy, remove it, or
    clear every mark in the session.
 3. A **Clear all highlights** control also appears in the composer dock while the
