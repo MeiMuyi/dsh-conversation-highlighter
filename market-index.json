@@ -44,12 +44,24 @@
       },
       "versions": [
         {
-          "version": "1.0.0",
-          "publishTimestamp": 1797908935,
+          "version": "1.1.0",
+          "publishTimestamp": 1797909287,
           "source": {
             "type": "git",
             "url": "https://github.com/MeiMuyi/dsh-conversation-highlighter",
-            "commit": "da31129c5e4cefb4937c99ef773fc2d3fe303a14"
+            "commit": "92fc7b2c0ef2c452ae01aa5c176ec5ca3764b424"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.3"
+          }
+        },
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1796914133,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/MeiMuyi/dsh-conversation-highlighter",
+            "commit": "203db5fb1aa6ebdbd29520da8ccf38e7f0e6a070"
           },
           "engines": {
             "dsh": ">=0.2.2-rc.3"
