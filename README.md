@@ -9,7 +9,9 @@ highlighter pen for conversations, with a searchable list of every mark.
 - **Per-session persistence**: markers survive reload, history paging, and app
   restarts; renaming a conversation keeps them.
 - **Search & jump**: the left sidebar's **Highlights** panel lists every mark
-  across conversations; click one to open its conversation and scroll to it.
+  across conversations; each row shows when it was made, and the search box
+  matches either the highlighted text or its timestamp. Click one to open its
+  conversation and scroll to it.
 - **Light and dark themes** each have tuned palettes (opaque marker with dark ink
   on dark).
 - Chinese and English UI copy.
@@ -69,9 +71,10 @@ push again, or add a new version entry.
    - **复制 / Copy** — the trailing button on the Fill row copies the selected
      text to the clipboard and shows a brief "Copied" confirmation.
 2. Click an existing mark to recolor it, switch between fill/wavy, remove it, or
-   clear every mark in the session.
-3. A **Clear all highlights** control also appears in the composer dock while the
-   session has marks.
+   clear every highlight in that conversation.
+3. A **Clear conversation highlights** control also appears in the composer dock
+   while the conversation has marks. It never clears highlights in other
+   conversations.
 4. The **Highlights** entry in the left sidebar opens a searchable list of every
    mark; click a result to jump to it.
 

@@ -37,9 +37,9 @@ window.__ModuleLoader__.load({
       copy: '复制',
       copied: '已复制',
       remove: '移除高亮',
-      clearAll: '清除全部高亮',
+      clearAll: '清除本对话高亮',
       panel: '高亮',
-      searchPlaceholder: '搜索高亮文字…',
+      searchPlaceholder: '搜索高亮文字或时间…',
       noMatches: '还没有匹配的高亮',
     }
     const en = {
@@ -56,9 +56,9 @@ window.__ModuleLoader__.load({
       copy: 'Copy',
       copied: 'Copied',
       remove: 'Remove highlight',
-      clearAll: 'Clear all highlights',
+      clearAll: 'Clear conversation highlights',
       panel: 'Highlights',
-      searchPlaceholder: 'Search highlighted text…',
+      searchPlaceholder: 'Search highlighted text or time…',
       noMatches: 'No matching highlights',
     }
 
@@ -156,6 +156,27 @@ window.__ModuleLoader__.load({
       return 'hl-' + Date.now().toString(36) + '-' + uidSeq.toString(36) + '-' + Math.random().toString(36).slice(2, 8)
     }
 
+    /** When a highlight was made; older records carry it in the uid prefix. */
+    function highlightTime(record) {
+      if (record && typeof record.createdAt === 'number' && Number.isFinite(record.createdAt)) {
+        return record.createdAt
+      }
+      const match = record && typeof record.id === 'string' ? /^hl-([0-9a-z]+)-/.exec(record.id) : null
+      if (!match) return null
+      const value = parseInt(match[1], 36)
+      return Number.isFinite(value) && value > 0 ? value : null
+    }
+
+    /** Local, sortable date/time text shown in the Highlights panel. */
+    function formatHighlightTime(ms) {
+      if (!ms) return ''
+      const date = new Date(ms)
+      if (Number.isNaN(date.getTime())) return ''
+      const pad = (value) => String(value).padStart(2, '0')
+      return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+        + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
+    }
+
     /* ------------------------------------------------------------------ *
      * Tiny external store so dock/surface re-render on persistence changes.
      * ------------------------------------------------------------------ */
@@ -193,19 +214,38 @@ window.__ModuleLoader__.load({
       return el ? el.closest('[data-conversation-session]')?.getAttribute('data-conversation-session') ?? null : null
     }
 
-    /** All text nodes under a node, skipping text already wrapped in a highlight mark. */
-    function flattenTextNodes(root) {
+    /** All text nodes under a node; optionally skip text already wrapped in a highlight mark. */
+    function collectTextNodes(root, skipMarks) {
       const nodes = []
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
         acceptNode(node) {
-          const parent = node.parentElement
-          if (parent && parent.closest('[data-highlight-id]')) return NodeFilter.FILTER_REJECT
+          if (skipMarks) {
+            const parent = node.parentElement
+            if (parent && parent.closest('[data-highlight-id]')) return NodeFilter.FILTER_REJECT
+          }
           return NodeFilter.FILTER_ACCEPT
         },
       })
       let node
       while ((node = walker.nextNode())) nodes.push(node)
       return nodes
+    }
+
+    function flattenTextNodes(root) { return collectTextNodes(root, true) }
+
+    /** A full text model, marks included, so saved occurrences stay stable. */
+    function buildTextModel(root) {
+      const nodes = collectTextNodes(root, false)
+      const starts = []
+      const index = new Map()
+      let combined = ''
+      for (let i = 0; i < nodes.length; i += 1) {
+        const node = nodes[i]
+        index.set(node, i)
+        starts.push(combined.length)
+        combined += node.nodeValue
+      }
+      return { nodes, starts, index, combined }
     }
 
     /** Map a character offset in the concatenated text back to a text node position. */
@@ -219,6 +259,152 @@ window.__ModuleLoader__.load({
         if (starts[i] <= pos) return { node: nodes[i], offset: pos - starts[i] }
       }
       return { node: nodes[0], offset: 0 }
+    }
+
+    /**
+     * Map a range END offset to the text node holding the character before it.
+     * Unlike locatePosition, a boundary immediately after a mark stays inside
+     * that mark, so a saved segment is recognized as already highlighted.
+     */
+    function locateEndPosition(nodes, starts, combined, pos) {
+      if (nodes.length === 0) return { node: null, offset: 0 }
+      if (pos <= 0) return { node: nodes[0], offset: 0 }
+      if (pos >= combined.length) {
+        const last = nodes[nodes.length - 1]
+        return { node: last, offset: last.nodeValue.length }
+      }
+      for (let i = nodes.length - 1; i >= 0; i -= 1) {
+        const start = starts[i]
+        const end = start + nodes[i].nodeValue.length
+        if (start < pos && pos <= end) return { node: nodes[i], offset: pos - start }
+      }
+      return { node: nodes[0], offset: 0 }
+    }
+
+    /** Find the requested non-overlapping occurrence of a text segment. */
+    function findOccurrence(combined, text, occurrence) {
+      let from = 0
+      let found = 0
+      while (true) {
+        const index = combined.indexOf(text, from)
+        if (index === -1) return -1
+        if (found === (occurrence || 0)) return index
+        found += 1
+        from = index + text.length
+      }
+    }
+
+    /** Count non-overlapping occurrences of a text segment before a given offset. */
+    function occurrenceBefore(combined, text, before) {
+      let from = 0
+      let count = 0
+      while (true) {
+        const index = combined.indexOf(text, from)
+        if (index === -1 || index >= before) return count
+        count += 1
+        from = index + text.length
+      }
+    }
+
+    /** Whether an element participates in inline flow rather than starting a block. */
+    function isInlineDisplay(display) {
+      return !display || display === 'contents' || display === 'ruby' || display.startsWith('inline')
+    }
+
+    /** Block-level ancestors between a text node and its chat node, outermost first. */
+    function blockPathOf(node, seat) {
+      const path = []
+      let el = asElement(node)
+      while (el && el !== seat) {
+        const display = window.getComputedStyle(el).display
+        if (!isInlineDisplay(display)) path.push(el)
+        el = el.parentElement
+      }
+      path.reverse()
+      return path
+    }
+
+    function sameBlockPath(a, b) {
+      if (a.length !== b.length) return false
+      for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false
+      return true
+    }
+
+    /** Whether a block-level element sits strictly between two text nodes. */
+    function hasBlockElementBetween(a, b, seat) {
+      const walker = document.createTreeWalker(seat, NodeFilter.SHOW_ELEMENT)
+      let el
+      while ((el = walker.nextNode())) {
+        if (!(a.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) continue
+        if (!(el.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)) continue
+        if (!isInlineDisplay(window.getComputedStyle(el).display)) return true
+      }
+      return false
+    }
+
+    /** The part of a live range that falls inside one text node, if any. */
+    function intersectTextNode(range, node) {
+      const length = node.nodeValue.length
+      let start = 0
+      let end = length
+      if (range.startContainer === node) {
+        start = Math.max(0, Math.min(range.startOffset, length))
+      } else if (range.comparePoint(node, 0) < 0) {
+        return null
+      }
+      if (range.endContainer === node) {
+        end = Math.max(0, Math.min(range.endOffset, length))
+      } else if (range.comparePoint(node, length) > 0) {
+        return null
+      }
+      if (start >= end) return null
+      return { start, end }
+    }
+
+    /**
+     * Split one selection into wrappable pieces. A piece never crosses a block
+     * boundary, so its <mark> stays valid and highlighting can span paragraphs
+     * without moving content from one block into another.
+     */
+    function rangeSegments(range, seat) {
+      const model = buildTextModel(seat)
+      const pieces = []
+      for (let i = 0; i < model.nodes.length; i += 1) {
+        const node = model.nodes[i]
+        const hit = intersectTextNode(range, node)
+        if (hit === null) continue
+        const path = blockPathOf(node, seat)
+        const last = pieces[pieces.length - 1]
+        const globalStart = model.starts[i] + hit.start
+        const globalEnd = model.starts[i] + hit.end
+        if (last && sameBlockPath(last.path, path)
+          && !hasBlockElementBetween(last.endNode, node, seat)) {
+          last.endNode = node
+          last.endOffset = hit.end
+          last.globalEnd = globalEnd
+        } else {
+          pieces.push({
+            startNode: node,
+            startOffset: hit.start,
+            endNode: node,
+            endOffset: hit.end,
+            globalStart,
+            globalEnd,
+            path,
+          })
+        }
+      }
+      return pieces.map(piece => {
+        const text = model.combined.slice(piece.globalStart, piece.globalEnd)
+        const segmentRange = document.createRange()
+        segmentRange.setStart(piece.startNode, piece.startOffset)
+        segmentRange.setEnd(piece.endNode, piece.endOffset)
+        return {
+          range: segmentRange,
+          text,
+          occurrence: occurrenceBefore(model.combined, text, piece.globalStart),
+        }
+      }).filter(segment => segment.text.trim() !== '')
     }
 
     /** Wrap a DOM range in a mark element, preserving text and falling back to extraction. */
@@ -249,8 +435,11 @@ window.__ModuleLoader__.load({
     function marksIntersectingRange(range) {
       const ancestor = range.commonAncestorContainer
       const container = ancestor.nodeType === 1 ? ancestor : ancestor.parentElement
-      if (!container) return []
-      const marks = container.querySelectorAll('[data-highlight-id]')
+      const marks = new Set()
+      const ancestorEl = asElement(ancestor)
+      const containing = ancestorEl ? ancestorEl.closest('[data-highlight-id]') : null
+      if (containing) marks.add(containing)
+      if (container) container.querySelectorAll('[data-highlight-id]').forEach(mark => marks.add(mark))
       const result = []
       for (const mark of marks) {
         const markRange = document.createRange()
@@ -268,8 +457,8 @@ window.__ModuleLoader__.load({
       return mark
     }
 
-    /** Re-anchor one record onto a seat by locating its text at its occurrence index. */
-    function applyRecord(seat, record) {
+    /** Re-anchor a legacy single-range record by locating its text at its occurrence index. */
+    function applyLegacyRecord(seat, record) {
       if (!record.text) return false
       const nodes = flattenTextNodes(seat)
       let combined = ''
@@ -298,6 +487,40 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Re-anchor one record, wrapping each of its block-safe segments. */
+    function applySegmentRecord(seat, record) {
+      let wrapped = false
+      for (const segment of record.segments) {
+        if (!segment || typeof segment.text !== 'string' || segment.text.trim() === '') continue
+        const model = buildTextModel(seat)
+        const start = findOccurrence(model.combined, segment.text, segment.occurrence || 0)
+        if (start === -1) continue
+        const end = start + segment.text.length
+        const startPos = locatePosition(model.nodes, model.starts, model.combined, start)
+        const endPos = locateEndPosition(model.nodes, model.starts, model.combined, end)
+        if (startPos.node === null || endPos.node === null) continue
+        const range = document.createRange()
+        range.setStart(startPos.node, startPos.offset)
+        range.setEnd(endPos.node, endPos.offset)
+        if (range.collapsed) continue
+        const startMark = asElement(range.startContainer)?.closest('[data-highlight-id]') ?? null
+        const endMark = asElement(range.endContainer)?.closest('[data-highlight-id]') ?? null
+        if (startMark && startMark === endMark
+          && startMark.getAttribute('data-highlight-id') === record.id) continue
+        wrapRange(range, makeMark(record))
+        wrapped = true
+      }
+      return wrapped
+    }
+
+    function applyRecord(seat, record) {
+      if (Array.isArray(record.segments) && record.segments.length > 0) {
+        return applySegmentRecord(seat, record)
+      }
+      if (seat.querySelector('[data-highlight-id="' + record.id + '"]')) return true
+      return applyLegacyRecord(seat, record)
+    }
+
     /** Capture, wrap, and persist one highlight for a live selection range. */
     function applyHighlightFromRange(sessionId, range, color, style) {
       if (!range || range.collapsed) return null
@@ -305,8 +528,7 @@ window.__ModuleLoader__.load({
       const seat = source ? source.closest('[data-chat-node-key]') : null
       const nodeKey = seat ? seat.getAttribute('data-chat-node-key') : null
       if (!nodeKey) return null
-      const text = range.toString()
-      if (text.trim() === '') return null
+      if (range.toString().trim() === '') return null
 
       // Remove any existing highlight overlapping this selection so marks never nest.
       const overlapping = marksIntersectingRange(range)
@@ -319,30 +541,17 @@ window.__ModuleLoader__.load({
         writeRecords(sessionId, recordsFor(sessionId).filter(record => !removedIds.has(record.id)))
       }
 
-      const nodes = flattenTextNodes(seat)
-      let combined = ''
-      for (const node of nodes) combined += node.nodeValue
+      const segments = rangeSegments(range, seat)
+      if (segments.length === 0) return null
+      const text = segments.map(segment => segment.text).join('\n')
+      if (text.trim() === '') return null
 
-      // Locate this selection's start among the flattened text nodes.
-      let selStart = -1
-      let acc = 0
-      for (const node of nodes) {
-        if (node === range.startContainer) { selStart = acc + range.startOffset; break }
-        acc += node.nodeValue.length
+      const record = {
+        id: uid(), nodeKey, sessionId, color, style: style === 'wavy' ? 'wavy' : 'fill', text,
+        createdAt: Date.now(),
+        segments: segments.map(segment => ({ text: segment.text, occurrence: segment.occurrence })),
       }
-      if (selStart === -1) selStart = 0
-
-      let occurrence = 0
-      let from = 0
-      while (true) {
-        const index = combined.indexOf(text, from)
-        if (index === -1 || index >= selStart) break
-        occurrence += 1
-        from = index + text.length
-      }
-
-      const record = { id: uid(), nodeKey, sessionId, color, style: style === 'wavy' ? 'wavy' : 'fill', text, occurrence }
-      wrapRange(range, makeMark(record))
+      for (const segment of segments) wrapRange(segment.range, makeMark(record))
       const records = recordsFor(sessionId)
       records.push(record)
       writeRecords(sessionId, records)
@@ -396,7 +605,6 @@ window.__ModuleLoader__.load({
         if (!Array.isArray(records)) continue
         for (const record of records) {
           if (record.nodeKey !== nodeKey) continue
-          if (seat.querySelector('[data-highlight-id="' + record.id + '"]')) continue
           applyRecord(seat, record)
         }
       }
@@ -516,15 +724,20 @@ window.__ModuleLoader__.load({
 
     function readValidSelection() {
       const selection = document.getSelection()
-      if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return null
-      const range = selection.getRangeAt(0)
-      const startEl = asElement(range.startContainer)
-      const source = startEl ? startEl.closest('[data-text-interaction-source]') : null
-      if (!source || source.closest('[data-text-interaction-exclude]')) return null
-      if (range.toString().trim() === '') return null
-      const sessionId = sessionIdOf(source)
-      if (!sessionId) return null
-      return { range: range.cloneRange(), sessionId }
+      if (!selection || selection.rangeCount === 0) return null
+      const items = []
+      for (let index = 0; index < selection.rangeCount; index += 1) {
+        const range = selection.getRangeAt(index)
+        if (range.collapsed || range.toString().trim() === '') continue
+        const startEl = asElement(range.startContainer)
+        const source = startEl ? startEl.closest('[data-text-interaction-source]') : null
+        if (!source || source.closest('[data-text-interaction-exclude]')) continue
+        const sessionId = sessionIdOf(source)
+        if (!sessionId) continue
+        items.push({ range: range.cloneRange(), sessionId })
+      }
+      if (items.length === 0) return null
+      return { items }
     }
 
     /** Copy the current browser selection to the clipboard; resolves true on success. */
@@ -586,13 +799,23 @@ window.__ModuleLoader__.load({
       if (!found) { closeSelectionPalette(); return }
       closeSelectionPalette()
 
-      const { range, sessionId } = found
-      const rects = range.getClientRects()
-      const rect = rects.length > 0 ? rects[rects.length - 1] : range.getBoundingClientRect()
+      const { items } = found
+      const lastRange = items[items.length - 1].range
+      const rects = lastRange.getClientRects()
+      const rect = rects.length > 0 ? rects[rects.length - 1] : lastRange.getBoundingClientRect()
 
-      const startMark = asElement(range.startContainer)?.closest('[data-highlight-id]') ?? null
-      const endMark = asElement(range.endContainer)?.closest('[data-highlight-id]') ?? null
-      const existingId = startMark && startMark === endMark ? startMark.getAttribute('data-highlight-id') : null
+      let existingId = null
+      let existingSessionId = null
+      if (items.length === 1) {
+        const onlyRange = items[0].range
+        const startMark = asElement(onlyRange.startContainer)?.closest('[data-highlight-id]') ?? null
+        const endMark = asElement(onlyRange.endContainer)?.closest('[data-highlight-id]') ?? null
+        if (startMark && endMark
+          && startMark.getAttribute('data-highlight-id') === endMark.getAttribute('data-highlight-id')) {
+          existingId = startMark.getAttribute('data-highlight-id')
+          existingSessionId = items[0].sessionId
+        }
+      }
 
       const el = document.createElement('div')
       el.className = 'dsh-hl-surface'
@@ -600,8 +823,10 @@ window.__ModuleLoader__.load({
       el.setAttribute('aria-label', t('highlight'))
 
       const apply = (color, style) => {
-        if (existingId) recolorHighlight(existingId, sessionId, { color, style })
-        else applyHighlightFromRange(sessionId, range, color, style)
+        if (existingId) recolorHighlight(existingId, existingSessionId, { color, style })
+        else {
+          for (const item of items) applyHighlightFromRange(item.sessionId, item.range, color, style)
+        }
         document.getSelection()?.removeAllRanges()
         closeSelectionPalette()
       }
@@ -670,7 +895,7 @@ window.__ModuleLoader__.load({
         remove.textContent = t('remove')
         remove.addEventListener('pointerdown', stop)
         remove.addEventListener('click', () => {
-          removeHighlight(existingId, sessionId)
+          removeHighlight(existingId, existingSessionId)
           document.getSelection()?.removeAllRanges()
           closeSelectionPalette()
         })
@@ -786,7 +1011,7 @@ window.__ModuleLoader__.load({
       setTimeout(() => { el.classList.remove('dsh-hl-jump-flash') }, 1400)
     }
 
-    /** Root-scoped main panel listing every highlight, filterable by text. */
+    /** Root-scoped main panel listing every highlight, filterable by text or time. */
     function HighlightsPanel({ t }) {
       const version = React.useSyncExternalStore(subscribeStore, storeSnapshot)
       const [query, setQuery] = React.useState('')
@@ -798,11 +1023,15 @@ window.__ModuleLoader__.load({
           const records = state[sessionId]
           if (!Array.isArray(records)) continue
           for (const record of records) {
-            if (needle !== '' && !String(record.text || '').toLowerCase().includes(needle)) continue
-            list.push({ sessionId, record })
+            const time = highlightTime(record)
+            const timeText = formatHighlightTime(time)
+            if (needle !== ''
+              && !String(record.text || '').toLowerCase().includes(needle)
+              && !timeText.includes(needle)) continue
+            list.push({ sessionId, record, time, timeText })
           }
         }
-        return list.reverse()
+        return list.sort((a, b) => (b.time || 0) - (a.time || 0))
       }, [version, query])
 
       const sessionsStore = platform !== null ? platform.get('sessions') : null
@@ -831,12 +1060,15 @@ window.__ModuleLoader__.load({
               key: item.sessionId + ':' + item.record.id + ':' + index,
               type: 'button',
               className: 'dsh-hl-item',
-              title: item.record.text,
+              title: item.record.text + (item.timeText ? '\n' + item.timeText : ''),
               onClick: () => { void jumpToHighlight(item.sessionId, item.record) },
             },
             styleSwatch(item.record),
             h('span', { className: 'dsh-hl-item-text' }, item.record.text),
-            h('span', { className: 'dsh-hl-item-session' }, titleOf(item.sessionId)),
+            h('span', { className: 'dsh-hl-item-meta' },
+              item.timeText ? h('span', { className: 'dsh-hl-item-time' }, item.timeText) : null,
+              h('span', { className: 'dsh-hl-item-session' }, titleOf(item.sessionId)),
+            ),
             )),
         ),
       )
@@ -916,7 +1148,9 @@ window.__ModuleLoader__.load({
       '.dsh-hl-item:focus-visible{outline:1.5px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px;}',
       '.dsh-hl-item-swatch{flex:none;width:16px;height:16px;border-radius:50%;display:block;}',
       '.dsh-hl-item-text{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}',
-      '.dsh-hl-item-session{flex:none;max-width:45%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dsw-alias-label-tertiary);font-size:12px;}',
+      '.dsh-hl-item-meta{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px;max-width:45%;min-width:0;}',
+      '.dsh-hl-item-time{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dsw-alias-label-tertiary);font-size:11px;font-variant-numeric:tabular-nums;}',
+      '.dsh-hl-item-session{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dsw-alias-label-tertiary);font-size:12px;}',
       '.dsh-hl-jump-flash{animation:dsh-hl-flash 1.2s ease;}',
       '@keyframes dsh-hl-flash{0%{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px;}100%{outline:2px solid transparent;outline-offset:3px;}}',
     ].join('\n')
