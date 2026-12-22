@@ -4,6 +4,8 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plug
 that marks selected text in your chat with color fills or wavy underlines — a
 highlighter pen for conversations, with a searchable list of every mark.
 
+![Conversation highlighter UI with filled and wavy marks and the mark actions popover](docs/preview.png)
+
 - **6 colors**: yellow, green, blue, red, orange, purple.
 - **Two styles**: filled highlight, or wavy underline in the same color.
 - **Per-session persistence**: markers survive reload, history paging, and app
