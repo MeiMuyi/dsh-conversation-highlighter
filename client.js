@@ -311,13 +311,24 @@ window.__ModuleLoader__.load({
       return !display || display === 'contents' || display === 'ruby' || display.startsWith('inline')
     }
 
-    /** Block-level ancestors between a text node and its chat node, outermost first. */
+    /** Elements that must never be crossed by one <mark> wrapper. */
+    function isSegmentBoundary(el) {
+      if (!el) return false
+      if (el.tagName === 'CODE' || el.tagName === 'PRE') return true
+      if (typeof el.matches === 'function' && el.matches('[data-highlight-id]')) return true
+      return !isInlineDisplay(window.getComputedStyle(el).display)
+    }
+
+    /**
+     * Layout boundaries between a text node and its chat node, outermost first.
+     * Code elements are boundaries too, so a selection crossing into inline code
+     * keeps the code pill's own background and wraps only its text.
+     */
     function blockPathOf(node, seat) {
       const path = []
       let el = asElement(node)
       while (el && el !== seat) {
-        const display = window.getComputedStyle(el).display
-        if (!isInlineDisplay(display)) path.push(el)
+        if (isSegmentBoundary(el)) path.push(el)
         el = el.parentElement
       }
       path.reverse()
@@ -337,7 +348,7 @@ window.__ModuleLoader__.load({
       while ((el = walker.nextNode())) {
         if (!(a.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) continue
         if (!(el.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)) continue
-        if (!isInlineDisplay(window.getComputedStyle(el).display)) return true
+        if (isSegmentBoundary(el)) return true
       }
       return false
     }
@@ -503,12 +514,16 @@ window.__ModuleLoader__.load({
         range.setStart(startPos.node, startPos.offset)
         range.setEnd(endPos.node, endPos.offset)
         if (range.collapsed) continue
-        const startMark = asElement(range.startContainer)?.closest('[data-highlight-id]') ?? null
-        const endMark = asElement(range.endContainer)?.closest('[data-highlight-id]') ?? null
-        if (startMark && startMark === endMark
-          && startMark.getAttribute('data-highlight-id') === record.id) continue
-        wrapRange(range, makeMark(record))
-        wrapped = true
+        for (const piece of rangeSegments(range, seat)) {
+          const pieceRange = piece.range
+          if (pieceRange.collapsed) continue
+          const startMark = asElement(pieceRange.startContainer)?.closest('[data-highlight-id]') ?? null
+          const endMark = asElement(pieceRange.endContainer)?.closest('[data-highlight-id]') ?? null
+          if (startMark && startMark === endMark
+            && startMark.getAttribute('data-highlight-id') === record.id) continue
+          wrapRange(pieceRange, makeMark(record))
+          wrapped = true
+        }
       }
       return wrapped
     }
@@ -1094,6 +1109,37 @@ window.__ModuleLoader__.load({
       'body[data-ds-dark-theme] mark[data-highlight-style="fill"][data-highlight-color="red"]{background:#f87171;}',
       'body[data-ds-dark-theme] mark[data-highlight-style="fill"][data-highlight-color="orange"]{background:#fb923c;}',
       'body[data-ds-dark-theme] mark[data-highlight-style="fill"][data-highlight-color="purple"]{background:#a78bfa;}',
+      /* Keep filled marks readable when they wrap or sit inside inline code / code blocks. */
+      'body[data-ds-dark-theme] mark[data-highlight-style="fill"] *{color:#151515 !important;}',
+      'body[data-ds-dark-theme] mark[data-highlight-style="fill"] code,'
+        + 'body[data-ds-dark-theme] mark[data-highlight-style="fill"] pre,'
+        + 'body[data-ds-dark-theme] mark[data-highlight-style="fill"] code *,'
+        + 'body[data-ds-dark-theme] mark[data-highlight-style="fill"] pre *'
+        + '{color:var(--dsw-alias-label-primary) !important;}',
+      /* Inside code, let the code surface show through a tinted mark. */
+      'body[data-ds-dark-theme] code mark[data-highlight-style="fill"],'
+        + 'body[data-ds-dark-theme] pre mark[data-highlight-style="fill"],'
+        + 'body[data-ds-dark-theme] code mark[data-highlight-style="fill"] *,'
+        + 'body[data-ds-dark-theme] pre mark[data-highlight-style="fill"] *'
+        + '{color:var(--dsw-alias-label-primary) !important;}',
+      'body[data-ds-dark-theme] code mark[data-highlight-style="fill"][data-highlight-color="yellow"],'
+        + 'body[data-ds-dark-theme] pre mark[data-highlight-style="fill"][data-highlight-color="yellow"]'
+        + '{background:rgba(250,204,21,.35);}',
+      'body[data-ds-dark-theme] code mark[data-highlight-style="fill"][data-highlight-color="green"],'
+        + 'body[data-ds-dark-theme] pre mark[data-highlight-style="fill"][data-highlight-color="green"]'
+        + '{background:rgba(74,222,128,.35);}',
+      'body[data-ds-dark-theme] code mark[data-highlight-style="fill"][data-highlight-color="blue"],'
+        + 'body[data-ds-dark-theme] pre mark[data-highlight-style="fill"][data-highlight-color="blue"]'
+        + '{background:rgba(96,165,250,.35);}',
+      'body[data-ds-dark-theme] code mark[data-highlight-style="fill"][data-highlight-color="red"],'
+        + 'body[data-ds-dark-theme] pre mark[data-highlight-style="fill"][data-highlight-color="red"]'
+        + '{background:rgba(248,113,113,.35);}',
+      'body[data-ds-dark-theme] code mark[data-highlight-style="fill"][data-highlight-color="orange"],'
+        + 'body[data-ds-dark-theme] pre mark[data-highlight-style="fill"][data-highlight-color="orange"]'
+        + '{background:rgba(251,146,60,.35);}',
+      'body[data-ds-dark-theme] code mark[data-highlight-style="fill"][data-highlight-color="purple"],'
+        + 'body[data-ds-dark-theme] pre mark[data-highlight-style="fill"][data-highlight-color="purple"]'
+        + '{background:rgba(167,139,250,.35);}',
       /* Wavy underline style: no fill, colored squiggle. */
       'mark[data-highlight-style="wavy"]{background:none;text-decoration-line:underline;text-decoration-style:wavy;text-decoration-thickness:2px;text-underline-offset:3px;}',
       'mark[data-highlight-style="wavy"][data-highlight-color="yellow"]{text-decoration-color:#eab308;}',
