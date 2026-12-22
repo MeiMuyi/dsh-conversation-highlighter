@@ -45,11 +45,11 @@
       "versions": [
         {
           "version": "1.0.0",
-          "publishTimestamp": 1796914133,
+          "publishTimestamp": 1797908935,
           "source": {
             "type": "git",
             "url": "https://github.com/MeiMuyi/dsh-conversation-highlighter",
-            "commit": "203db5fb1aa6ebdbd29520da8ccf38e7f0e6a070"
+            "commit": "da31129c5e4cefb4937c99ef773fc2d3fe303a14"
           },
           "engines": {
             "dsh": ">=0.2.2-rc.3"
